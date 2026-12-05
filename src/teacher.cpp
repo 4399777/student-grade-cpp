@@ -7,6 +7,7 @@
 #include "store.h"
 #include "util.h"
 #include "console.h"
+#include "rank.h"
 #include <iostream>
 #include <iomanip>
 #include <fstream>
@@ -115,12 +116,6 @@ static string classNameOf(const string& cid) {
     return (it == classes.end()) ? string("未知班级") : it->second.name;
 }
 
-static vector<string> studentsOf(const string& cid) {
-    vector<string> v;
-    for (map<string, Student>::iterator it = students.begin(); it != students.end(); ++it)
-        if (it->second.classId == cid) v.push_back(it->first);
-    return v;
-}
 
 static void showClasses(const Teacher& t) {
     cout << "  我的班级：\n";
@@ -166,88 +161,19 @@ static void printStudentTable(const vector<string>& ids) {
     pause();
 }
 
-// ===================== 成绩计算 =====================
-static int totalOf(const string& sid) {
-    map<string, map<string, int> >::iterator it = scores.find(sid);
-    if (it == scores.end()) return 0;
-    int s = 0;
-    for (size_t i = 0; i < SUBJECTS.size(); ++i) {
-        map<string, int>::iterator j = it->second.find(SUBJECTS[i]);
-        if (j != it->second.end()) s += j->second;
-    }
-    return s;
-}
-
-static int subjectCountOf(const string& sid) {
-    map<string, map<string, int> >::iterator it = scores.find(sid);
-    return (it == scores.end()) ? 0 : (int)it->second.size();
-}
-
-static double avgOf(const string& sid) {
-    int n = subjectCountOf(sid);
-    return n ? (double)totalOf(sid) / n : 0.0;
-}
-
-static bool scoreOf(const string& sid, const string& sub, int& out) {
-    map<string, map<string, int> >::iterator it = scores.find(sid);
-    if (it == scores.end()) return false;
-    map<string, int>::iterator j = it->second.find(sub);
-    if (j == it->second.end()) return false;
-    out = j->second;
-    return true;
-}
-
-struct RankRow {
-    string id, name;
-    int total;
-    double avg;
-    int rankTotal;
-    map<string, int> rankSub;   // 科目 -> 名次（0 表示无成绩）
-};
-
-static vector<RankRow> buildRank(const string& cid) {
-    vector<string> ids = studentsOf(cid);
-    vector<RankRow> rows;
-    for (size_t i = 0; i < ids.size(); ++i) {
-        RankRow r;
-        r.id = ids[i];
-        r.name = students[ids[i]].name;
-        r.total = totalOf(ids[i]);
-        r.avg = avgOf(ids[i]);
-        r.rankTotal = 0;
-        rows.push_back(r);
-    }
-    // 总分名次：同分并列（1,2,2,4）
-    for (size_t i = 0; i < rows.size(); ++i) {
-        int c = 1;
-        for (size_t j = 0; j < rows.size(); ++j)
-            if (rows[j].total > rows[i].total) ++c;
-        rows[i].rankTotal = c;
-    }
-    // 单科名次
-    for (size_t k = 0; k < SUBJECTS.size(); ++k) {
-        for (size_t i = 0; i < rows.size(); ++i) {
-            int s = 0;
-            if (!scoreOf(rows[i].id, SUBJECTS[k], s)) { rows[i].rankSub[SUBJECTS[k]] = 0; continue; }
-            int c = 1;
-            for (size_t j = 0; j < rows.size(); ++j) {
-                int s2 = 0;
-                if (scoreOf(rows[j].id, SUBJECTS[k], s2) && s2 > s) ++c;
+static void printRankTable(const vector<RankItem>& rowsIn, int mode, const string& sub) {
+    vector<RankItem> rows = rowsIn;
+    if (mode == 1) {
+        // 单科排名：按该科分数降序重排，无成绩的排最后
+        for (size_t i = 0; i + 1 < rows.size(); ++i)
+            for (size_t j = 0; j + 1 < rows.size() - i; ++j) {
+                int a = -1, b = -1;
+                scoreOf(rows[j].id, sub, a);
+                scoreOf(rows[j + 1].id, sub, b);
+                bool sw = (a < b) || (a == b && rows[j].id > rows[j + 1].id);
+                if (sw) { RankItem t = rows[j]; rows[j] = rows[j + 1]; rows[j + 1] = t; }
             }
-            rows[i].rankSub[SUBJECTS[k]] = c;
-        }
     }
-    // 按总分降序，同分按学号
-    for (size_t i = 0; i + 1 < rows.size(); ++i)
-        for (size_t j = 0; j + 1 < rows.size() - i; ++j) {
-            bool sw = (rows[j].total < rows[j + 1].total) ||
-                      (rows[j].total == rows[j + 1].total && rows[j].id > rows[j + 1].id);
-            if (sw) { RankRow t = rows[j]; rows[j] = rows[j + 1]; rows[j + 1] = t; }
-        }
-    return rows;
-}
-
-static void printRankTable(const vector<RankRow>& rows, int mode, const string& sub) {
     cout << "\n  " << padDisp("名次", 8) << padDisp("学号", 12) << padDisp("姓名", 12);
     if (mode == 0) {
         for (size_t k = 0; k < SUBJECTS.size(); ++k) cout << padDisp(SUBJECTS[k], 8);
@@ -325,7 +251,7 @@ static void queryStudents(const string& tid) {
         string key;
         cout << "  姓名关键字："; if (!readLineOk(key)) return;
         for (size_t i = 0; i < t->classIds.size(); ++i) {
-            vector<string> ids = studentsOf(t->classIds[i]);
+            vector<string> ids = studentsOfClass(t->classIds[i]);
             for (size_t j = 0; j < ids.size(); ++j)
                 if (students[ids[j]].name.find(key) != string::npos) hit.push_back(ids[j]);
         }
@@ -333,7 +259,7 @@ static void queryStudents(const string& tid) {
     } else {
         string cid = pickClass(*t);
         if (cid.empty()) { pause(); return; }
-        hit = studentsOf(cid);
+        hit = studentsOfClass(cid);
     }
     logOp(tid, "teacher", "QUERY_STUDENT", "命中 " + to_string((int)hit.size()) + " 条");
     printStudentTable(hit);
@@ -388,7 +314,7 @@ static void inputScore(const string& tid) {
     if (!t) return;
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
-    vector<string> ids = studentsOf(cid);
+    vector<string> ids = studentsOfClass(cid);
     if (ids.empty()) { cout << "  （该班级暂无学生）\n"; pause(); return; }
     printStudentTable(ids);
 
@@ -470,7 +396,7 @@ static void refreshRank(const string& tid) {
     cout << "  1.总分排名  2.单科排名  3.全年级（跨班）比较  0.返回\n";
     int c = askInt(0, 3, "  请选择：");
     if (c == 0) return;
-    vector<RankRow> rows = buildRank(cid);
+    vector<RankItem> rows = buildClassRank(cid);
     if (rows.empty()) { cout << "  （该班级暂无数据）\n"; pause(); return; }
 
     if (c == 1) {
@@ -489,7 +415,7 @@ static void refreshRank(const string& tid) {
         for (map<string, ClassInfo>::iterator it = classes.begin(); it != classes.end(); ++it)
             if (it->second.grade == g) all.push_back(it->first);
         for (size_t i = 0; i < all.size(); ++i) {
-            vector<string> ids = studentsOf(all[i]);
+            vector<string> ids = studentsOfClass(all[i]);
             double sum = 0; int n = 0;
             for (size_t j = 0; j < ids.size(); ++j) {
                 double a = avgOf(ids[j]);
@@ -515,7 +441,7 @@ static void classStat(const string& tid) {
     if (!t) return;
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
-    vector<string> ids = studentsOf(cid);
+    vector<string> ids = studentsOfClass(cid);
     if (ids.empty()) { cout << "  （该班级暂无学生）\n"; pause(); return; }
 
     cout << "\n  班级：" << cid << " " << classNameOf(cid) << "   人数：" << ids.size() << "\n";
@@ -581,7 +507,7 @@ static void exportReport(const string& tid) {
     if (!t) return;
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
-    vector<RankRow> rows = buildRank(cid);
+    vector<RankItem> rows = buildClassRank(cid);
     if (rows.empty()) { cout << "  （该班级暂无数据）\n"; pause(); return; }
 
     ensureDir();
@@ -670,7 +596,7 @@ static void exportScores(const string& tid) {
     if (!t) return;
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
-    vector<string> ids = studentsOf(cid);
+    vector<string> ids = studentsOfClass(cid);
     ensureDir();
     string path = string(OUT_DIR) + "/scores_" + cid + "_" + stamp() + ".txt";
     ofstream f(path.c_str(), ios::binary);

@@ -39,10 +39,10 @@ make
 | 9 | 批量导出成绩 | 导出同格式 TXT，可修改后重新导入 |
 
 约束：
-- 教师只能操作自己 \`classIds\` 内的班级，越权操作会被拒绝并记日志。
+- 教师只能操作自己 `classIds` 内的班级，越权操作会被拒绝并记日志。
 - 所有非法输入（非数字、越界、空输入）统一拦截重试，程序不会崩溃。
-- 导出文件统一写入 \`exports/\`，文件名 \`report_<班级>_<时间戳>.csv\` / \`scores_<班级>_<时间戳>.txt\`。
-- 导入样例见 \`samples/import_demo.txt\`。
+- 导出文件统一写入 `exports/`，文件名 `report_<班级>_<时间戳>.csv` / `scores_<班级>_<时间戳>.txt`。
+- 导入样例见 `samples/import_demo.txt`。
 
 ## 数据文件
-运行后在当前目录生成 \`students.txt\`、\`teachers.txt\`、\`classes.txt\`、\`admins.txt\`、\`scores.txt\`、\`login_records.txt\`、\`operation_log.txt\`（均已被 \`.gitignore\` 忽略）。
+运行后在当前目录生成 `students.txt`、`teachers.txt`、`classes.txt`、`admins.txt`、`scores.txt`、`login_records.txt`、`operation_log.txt`（均已被 `.gitignore` 忽略）。

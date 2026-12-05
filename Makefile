@@ -1,6 +1,6 @@
 CXX = g++
 CXXFLAGS = -std=c++11 -Iinclude
-SRC = src/main.cpp src/store.cpp src/util.cpp src/student.cpp src/teacher.cpp src/admin.cpp
+SRC = src/main.cpp src/store.cpp src/util.cpp src/rank.cpp src/student.cpp src/teacher.cpp src/admin.cpp
 OBJ = $(SRC:.cpp=.o)
 
 main: $(OBJ)
