@@ -4,6 +4,7 @@
 #include "student.h"
 #include "teacher.h"
 #include "admin.h"
+#include "console.h"
 #include <iostream>
 using namespace std;
 
@@ -26,6 +27,7 @@ bool verifyLogin(const string& role, const string& uid, const string& pwd, strin
 }
 
 int main() {
+    setupConsole();
     loadAll();
     initDefault();
 
