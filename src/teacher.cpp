@@ -20,6 +20,14 @@
 #include <algorithm>
 using namespace std;
 
+// 函数模板：把支持 << 的值转成字符串，拼日志时用
+template <typename T>
+static string toText(const T& v) {
+    ostringstream os;
+    os << v;
+    return os.str();
+}
+
 static const int PAGE_SIZE = 15;      // （五）3：超过 15 条分页
 static const int EXCELLENT = 85;      // 优秀线
 static const char* OUT_DIR = "exports";
@@ -99,17 +107,27 @@ static Teacher* me(const string& tid) {
     return (it == teachers.end()) ? NULL : &it->second;
 }
 
-static bool ownsClass(const Teacher& t, const string& cid) {
-    for (size_t i = 0; i < t.classIds.size(); ++i)
-        if (t.classIds[i] == cid) return true;
-    return false;
-}
+// 权限判断：把“当前教师”和对班级/学生的归属检查封装在一起。
+// _t 是引用成员，必须在构造函数的初始化列表里绑定。
+class AccessGuard {
+public:
+    explicit AccessGuard(const Teacher& t) : _t(t) { }
 
-static bool ownsStudent(const Teacher& t, const string& sid) {
-    map<string, Student>::iterator it = students.find(sid);
-    if (it == students.end()) return false;
-    return ownsClass(t, it->second.classId);
-}
+    bool ownsClass(const string& cid) const {
+        for (size_t i = 0; i < _t.classIds.size(); ++i)
+            if (_t.classIds[i] == cid) return true;
+        return false;
+    }
+
+    bool ownsStudent(const string& sid) const {
+        map<string, Student>::const_iterator it = students.find(sid);
+        if (it == students.end()) return false;
+        return ownsClass(it->second.classId);
+    }
+
+private:
+    const Teacher& _t;
+};
 
 static string classNameOf(const string& cid) {
     map<string, ClassInfo>::iterator it = classes.find(cid);
@@ -232,6 +250,7 @@ static void queryStudents(const string& tid) {
     cout << "\n--- 学生信息查询 ---\n";
     Teacher* t = me(tid);
     if (!t) return;
+    AccessGuard guard(*t);
     cout << "  1.按学号查询  2.按姓名查询  3.按班级浏览  0.返回\n";
     int c = askInt(0, 3, "  请选择：");
     if (c == 0) return;
@@ -240,7 +259,7 @@ static void queryStudents(const string& tid) {
     if (c == 1) {
         string key;
         cout << "  学号："; if (!readLineOk(key)) return;
-        if (!ownsStudent(*t, key)) {
+        if (!guard.ownsStudent(key)) {
             if (students.count(key)) cout << "  [拒绝] 该学生不在你负责的班级内\n";
             else cout << "  [提示] 未找到学号 " << key << "\n";
             logOp(tid, "teacher", "QUERY_STUDENT_FAIL", key);
@@ -261,7 +280,7 @@ static void queryStudents(const string& tid) {
         if (cid.empty()) { pause(); return; }
         hit = studentsOfClass(cid);
     }
-    logOp(tid, "teacher", "QUERY_STUDENT", "命中 " + to_string((int)hit.size()) + " 条");
+    logOp(tid, "teacher", "QUERY_STUDENT", "命中 " + toText((int)hit.size()) + " 条");
     printStudentTable(hit);
 }
 
@@ -270,9 +289,10 @@ static void editStudent(const string& tid) {
     cout << "\n--- 学生信息编辑 ---\n";
     Teacher* t = me(tid);
     if (!t) return;
+    AccessGuard guard(*t);
     string sid;
     cout << "  要编辑的学号："; if (!readLineOk(sid)) return;
-    if (!ownsStudent(*t, sid)) {
+    if (!guard.ownsStudent(sid)) {
         cout << "  [拒绝] 该学生不在你负责的班级内，无权编辑\n";
         logOp(tid, "teacher", "EDIT_STUDENT_DENY", sid);
         pause(); return;
@@ -312,6 +332,7 @@ static void inputScore(const string& tid) {
     cout << "\n--- 成绩录入 / 修改 ---\n";
     Teacher* t = me(tid);
     if (!t) return;
+    AccessGuard guard(*t);
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
     vector<string> ids = studentsOfClass(cid);
@@ -325,7 +346,7 @@ static void inputScore(const string& tid) {
     if (mode == 1) {
         string sid;
         cout << "  学号："; if (!readLineOk(sid)) return;
-        if (!ownsStudent(*t, sid)) { cout << "  [拒绝] 学号不在你负责的班级内\n"; pause(); return; }
+        if (!guard.ownsStudent(sid)) { cout << "  [拒绝] 学号不在你负责的班级内\n"; pause(); return; }
         cout << "  当前成绩：";
         bool any = false;
         for (size_t k = 0; k < SUBJECTS.size(); ++k) {
@@ -380,7 +401,7 @@ static void inputScore(const string& tid) {
     }
     if (done > 0) {
         saveAll();
-        logOp(tid, "teacher", "SET_SCORE_BATCH", cid + "|" + SUBJECTS[k - 1] + "|" + to_string(done) + " 人");
+        logOp(tid, "teacher", "SET_SCORE_BATCH", cid + "|" + SUBJECTS[k - 1] + "|" + toText(done) + " 人");
     }
     cout << "  [完成] 本次录入 " << done << " 条\n";
     pause();
@@ -435,6 +456,34 @@ static void printBar(int n, int maxn) {
     for (int i = 0; i < len; ++i) cout << "#";
 }
 
+// 分数段柱状图：数据自己保存，整张图用运算符 << 输出
+class BarChart {
+public:
+    BarChart() : _max(0) { }
+
+    void add(const string& label, int count) {
+        _labels.push_back(label);
+        _counts.push_back(count);
+        if (count > _max) _max = count;
+    }
+
+    friend ostream& operator<<(ostream& os, const BarChart& chart);
+private:
+    vector<string> _labels;
+    vector<int> _counts;
+    int _max;               // 最大一个柱子的数量，用来定比例
+};
+
+ostream& operator<<(ostream& os, const BarChart& chart) {
+    for (size_t i = 0; i < chart._labels.size(); ++i) {
+        os << "  " << padDisp(chart._labels[i], 10)
+           << padDisp(numStr(chart._counts[i], 0), 4);
+        printBar(chart._counts[i], chart._max);
+        os << "\n";
+    }
+    return os;
+}
+
 static void classStat(const string& tid) {
     cout << "\n--- 班级统计 ---\n";
     Teacher* t = me(tid);
@@ -481,13 +530,9 @@ static void classStat(const string& tid) {
         else if (pct < 90) ++buckets[3];
         else ++buckets[4];
     }
-    int mx = 0;
-    for (int i = 0; i < 5; ++i) if (buckets[i] > mx) mx = buckets[i];
-    for (int i = 0; i < 5; ++i) {
-        cout << "  " << padDisp(labels[i], 10) << padDisp(numStr(buckets[i], 0), 4);
-        printBar(buckets[i], mx);
-        cout << "\n";
-    }
+    BarChart chart;
+    for (int i = 0; i < 5; ++i) chart.add(labels[i], buckets[i]);
+    cout << chart;
     logOp(tid, "teacher", "CLASS_STAT", cid);
     pause();
 }
@@ -501,6 +546,71 @@ static void ensureDir() {
 #endif
 }
 
+// 导出器：基类负责公共流程（建目录、拼文件名、开文件），
+// 派生类实现文件名和写入格式——继承 + 多态，基类指针调用虚函数。
+class ScoreExporter {
+public:
+    virtual ~ScoreExporter() { }
+    virtual string prefix() const = 0;      // 文件名前缀
+    virtual string ext() const = 0;         // 扩展名
+    virtual void writeBody(ostream& f, const string& cid,
+                           const vector<RankItem>& rows,
+                           const vector<string>& ids, int& count) const = 0;
+
+    bool exportTo(const string& cid, const vector<RankItem>& rows,
+                  const vector<string>& ids, string& path, int& count) const {
+        ensureDir();
+        path = string(OUT_DIR) + "/" + prefix() + "_" + cid + "_" + stamp() + "." + ext();
+        ofstream f(path.c_str(), ios::binary);
+        if (!f) return false;
+        writeBody(f, cid, rows, ids, count);
+        f.close();
+        return true;
+    }
+};
+
+class CsvExporter : public ScoreExporter {
+public:
+    string prefix() const { return "report"; }
+    string ext() const { return "csv"; }
+    void writeBody(ostream& f, const string& cid, const vector<RankItem>& rows,
+                   const vector<string>& ids, int& count) const {
+        (void)cid; (void)ids;
+        f << "\xEF\xBB\xBF";   // UTF-8 BOM，Excel 打开不乱码
+        f << "学号,姓名,";
+        for (size_t k = 0; k < SUBJECTS.size(); ++k) f << SUBJECTS[k] << ",";
+        f << "总分,平均分,班级名次\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            f << rows[i].id << "," << rows[i].name << ",";
+            for (size_t k = 0; k < SUBJECTS.size(); ++k) {
+                int s = 0;
+                if (scoreOf(rows[i].id, SUBJECTS[k], s)) f << s;
+                f << ",";
+            }
+            f << rows[i].total << "," << numStr(rows[i].avg, 2) << "," << rows[i].rankTotal << "\n";
+        }
+        count = (int)rows.size();
+    }
+};
+
+class TxtExporter : public ScoreExporter {
+public:
+    string prefix() const { return "scores"; }
+    string ext() const { return "txt"; }
+    void writeBody(ostream& f, const string& cid, const vector<RankItem>& rows,
+                   const vector<string>& ids, int& count) const {
+        (void)cid; (void)rows;
+        f << "# 学号|科目|分数  （可直接修改后重新导入）\n";
+        int n = 0;
+        for (size_t i = 0; i < ids.size(); ++i)
+            for (size_t k = 0; k < SUBJECTS.size(); ++k) {
+                int s = 0;
+                if (scoreOf(ids[i], SUBJECTS[k], s)) { f << ids[i] << "|" << SUBJECTS[k] << "|" << s << "\n"; ++n; }
+            }
+        count = n;
+    }
+};
+
 static void exportReport(const string& tid) {
     cout << "\n--- 导出班级成绩单（CSV）---\n";
     Teacher* t = me(tid);
@@ -510,24 +620,14 @@ static void exportReport(const string& tid) {
     vector<RankItem> rows = buildClassRank(cid);
     if (rows.empty()) { cout << "  （该班级暂无数据）\n"; pause(); return; }
 
-    ensureDir();
-    string path = string(OUT_DIR) + "/report_" + cid + "_" + stamp() + ".csv";
-    ofstream f(path.c_str(), ios::binary);
-    if (!f) { cout << "  [失败] 无法写入文件：" << path << "\n"; pause(); return; }
-    f << "\xEF\xBB\xBF";   // UTF-8 BOM，Excel 打开不乱码
-    f << "学号,姓名,";
-    for (size_t k = 0; k < SUBJECTS.size(); ++k) f << SUBJECTS[k] << ",";
-    f << "总分,平均分,班级名次\n";
-    for (size_t i = 0; i < rows.size(); ++i) {
-        f << rows[i].id << "," << rows[i].name << ",";
-        for (size_t k = 0; k < SUBJECTS.size(); ++k) {
-            int s = 0;
-            if (scoreOf(rows[i].id, SUBJECTS[k], s)) f << s;
-            f << ",";
-        }
-        f << rows[i].total << "," << numStr(rows[i].avg, 2) << "," << rows[i].rankTotal << "\n";
+    CsvExporter exporter;
+    ScoreExporter* pe = &exporter;          // 基类指针，直接调虚函数
+    vector<string> ids;                     // CSV 用不到学号列表
+    string path;
+    int n = 0;
+    if (!pe->exportTo(cid, rows, ids, path, n)) {
+        cout << "  [失败] 无法写入文件：" << path << "\n"; pause(); return;
     }
-    f.close();
     logOp(tid, "teacher", "EXPORT_CSV", cid + "|" + path);
     cout << "  [成功] 已导出 " << rows.size() << " 条记录\n  文件：" << path << "\n";
     pause();
@@ -538,6 +638,7 @@ static void importScores(const string& tid) {
     cout << "\n--- 批量导入成绩（TXT）---\n";
     Teacher* t = me(tid);
     if (!t) return;
+    AccessGuard guard(*t);
     cout << "  格式：每行 学号|科目|分数，例：20210001|数学|88，# 开头为注释\n";
     cout << "  文件路径（直接回车用 samples/import_demo.txt）：";
     string path; if (!readLineOk(path)) return;
@@ -559,7 +660,7 @@ static void importScores(const string& tid) {
         vector<string> p = split(s, '|');
         if (p.size() != 3) { errs.push_back("第 " + to_string(ln) + " 行：字段数应为 3，实际 " + to_string((int)p.size())); continue; }
         string sid = trim(p[0]), sub = trim(p[1]), scs = trim(p[2]);
-        if (!ownsStudent(*t, sid)) { errs.push_back("第 " + to_string(ln) + " 行：学号 " + sid + " 不存在或不在你负责的班级"); continue; }
+        if (!guard.ownsStudent(sid)) { errs.push_back("第 " + to_string(ln) + " 行：学号 " + sid + " 不存在或不在你负责的班级"); continue; }
         bool subOk = false;
         for (size_t k = 0; k < SUBJECTS.size(); ++k) if (SUBJECTS[k] == sub) subOk = true;
         if (!subOk) { errs.push_back("第 " + to_string(ln) + " 行：科目 " + sub + " 无效"); continue; }
@@ -597,18 +698,14 @@ static void exportScores(const string& tid) {
     string cid = pickClass(*t);
     if (cid.empty()) { pause(); return; }
     vector<string> ids = studentsOfClass(cid);
-    ensureDir();
-    string path = string(OUT_DIR) + "/scores_" + cid + "_" + stamp() + ".txt";
-    ofstream f(path.c_str(), ios::binary);
-    if (!f) { cout << "  [失败] 无法写入：" << path << "\n"; pause(); return; }
-    f << "# 学号|科目|分数  （可直接修改后重新导入）\n";
+    TxtExporter exporter;
+    ScoreExporter* pe = &exporter;          // 基类指针，直接调虚函数
+    vector<RankItem> rows;                  // TXT 导出用不到排名
+    string path;
     int n = 0;
-    for (size_t i = 0; i < ids.size(); ++i)
-        for (size_t k = 0; k < SUBJECTS.size(); ++k) {
-            int s = 0;
-            if (scoreOf(ids[i], SUBJECTS[k], s)) { f << ids[i] << "|" << SUBJECTS[k] << "|" << s << "\n"; ++n; }
-        }
-    f.close();
+    if (!pe->exportTo(cid, rows, ids, path, n)) {
+        cout << "  [失败] 无法写入：" << path << "\n"; pause(); return;
+    }
     logOp(tid, "teacher", "EXPORT_TXT", cid + "|" + path);
     cout << "  [成功] 已导出 " << n << " 条成绩\n  文件：" << path << "\n";
     pause();

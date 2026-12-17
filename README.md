@@ -22,10 +22,9 @@ make
 
 ## 分工
 
-- 组长：common.h / util.* / store.* / main.cpp
-- 成员 A：src/student.cpp
-- 成员 B：src/teacher.cpp
-- 成员 C：src/admin.cpp
+- 童宇辰（23289001）：common.h、util.*、store.*、main.cpp、src/admin.cpp，公共层、登录与操作日志、管理端
+- 张巧瑜（24251246）：src/student.cpp、rank.*，学生端功能与绩点/排名算法
+- 张德江（25531364）：src/teacher.cpp，教师端功能与批量导入导出
 
 ## 学生端功能（src/student.cpp）
 
@@ -38,8 +37,7 @@ make
 | 5    | 登录记录 | 只显示本人记录，用前置 `++` 编号                                                             |
 | 6    | 导出报表 | 选「全部科目」或「单科」，`Report` 基类 + `AllReport`/`SubjectReport`，写入 `exports/` |
 
-**口径约定**：绩点、总分、平均分、班级名次、单科名次全部来自 `rank.h`，学生端不再自己算。GPA已统一为公共层的 5 分制 `(score-50)/10`。
-排名是否排除禁用账号（`active=0`）由 `buildClassRank` 决定，学生端不做二次过滤，避免两边人数不一致。
+绩点、总分、平均分和各科名次都由 `rank.h` 计算，学生端不重复实现。GPA 用公共层的 5 分制公式 `(score-50)/10`；排名是否排除禁用账号（`active=0`）也由 `buildClassRank` 决定。
 
 ## 教师端功能（src/teacher.cpp）
 
@@ -57,12 +55,14 @@ make
 | 8    | 批量导入成绩   | TXT，每行 学号\|科目\|分数，先整表校验再落盘         |
 | 9    | 批量导出成绩   | 导出同格式 TXT，可修改后重新导入                     |
 
-约束：
+几点说明：
 
 - 教师只能操作自己 `classIds` 内的班级，越权操作会被拒绝并记日志。
-- 所有非法输入（非数字、越界、空输入）统一拦截重试，程序不会崩溃。
-- 导出文件统一写入 `exports/`，文件名 `report_<班级>_<时间戳>.csv` / `scores_<班级>_<时间戳>.txt`。
-- 导入样例见 `samples/import_demo.txt`。
+- 输入统一用 getline 读整行再解析，非数字、越界、空输入都会提示重新输入。
+- 导出文件放在 `exports/` 下，文件名 `report_<班级>_<时间戳>.csv` / `scores_<班级>_<时间戳>.txt`。
+- 导入样例见 `samples/import_demo.txt`，每行格式为 `学号|科目|分数`。
+- 更细的实现说明和还没做完的部分见 `docs/教师端说明.md`。
+- 相关类：`AccessGuard`（权限判断）、`ScoreExporter` / `CsvExporter` / `TxtExporter`（导出，继承与多态）、`BarChart`（分数段柱状图，重载 `<<`）。
 
 ## 管理员端功能（src/admin.cpp）
 
