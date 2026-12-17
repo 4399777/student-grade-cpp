@@ -3,7 +3,7 @@
 #include <vector>
 #include <map>
 
-extern const std::vector<std::string> SUBJECTS;
+extern std::vector<std::string> SUBJECTS;   // 科目由管理员维护，其他模块只读
 extern const int PASS_LINE;
 
 struct Student  { std::string id, name, gender, grade, classId, phone, pwdHash; int active = 1; };
@@ -24,4 +24,4 @@ extern std::map<std::string, ClassInfo> classes;
 extern std::map<std::string, std::string> adminPwd;
 extern std::map<std::string, int>         adminActive;
 extern std::map<std::string, std::map<std::string,int>> scores;
-extern std::vector<std::string> loginRecords;
+extern std::vector<std::string> loginRecords;
