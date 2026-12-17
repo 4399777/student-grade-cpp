@@ -62,6 +62,7 @@ make
 - 导出文件放在 `exports/` 下，文件名 `report_<班级>_<时间戳>.csv` / `scores_<班级>_<时间戳>.txt`。
 - 导入样例见 `samples/import_demo.txt`，每行格式为 `学号|科目|分数`。
 - 更细的实现说明和还没做完的部分见 `docs/教师端说明.md`。
+- 相关类：`AccessGuard`（权限判断）、`ScoreExporter` / `CsvExporter` / `TxtExporter`（导出，继承与多态）、`BarChart`（分数段柱状图，重载 `<<`）。
 
 ## 数据文件
 
