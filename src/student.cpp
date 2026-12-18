@@ -28,15 +28,17 @@ static const Student* findStudent(const string& sid) {
 }
 
 static bool fileExists(const string& path) {
-    ifstream f(path.c_str());
-    return f.good();
+    ifstream f(path.c_str()); // 打开文件流，构造函数里尝试打开文件
+    return f.good(); // 流无错误标志时返回 true
 }
 
 // 教师端导出到 exports/，学生端保持一致；目录不存在就建
 static void ensureExportDir() {
 #ifdef _WIN32
+    // Windows：cmd 命令，不存在才创建，丢弃标准输出、错误输出，不打印提示
     system("if not exist exports mkdir exports > nul 2>nul");
 #else
+    // Linux / macOS：mkdir -p 不存在就创建，存在就忽略
     system("mkdir -p exports");
 #endif
 }
@@ -205,8 +207,8 @@ public:
     AllReport(const ScoreSheet& s, int rank, int classSize)
         : Report(s), rank_(rank), classSize_(classSize) {}
 protected:
-    string title() const { return "个人成绩报表（全部科目）"; }
-    void body(ostream& os) const;
+    string title() const override { return "个人成绩报表（全部科目）"; }
+    void body(ostream& os) const override;
 private:
     int rank_, classSize_;
 };
@@ -215,8 +217,8 @@ class SubjectReport : public Report {                     // 单科（需求：�
 public:
     SubjectReport(const ScoreSheet& s, int k) : Report(s), k_(k) {}
 protected:
-    string title() const { return "个人成绩报表（单科）"; }
-    void body(ostream& os) const;
+    string title() const override { return "个人成绩报表（单科）"; }
+    void body(ostream& os) const override;
 private:
     int k_;                                               // SUBJECTS 下标
 };
@@ -270,7 +272,9 @@ static void showInfo(const Student& s) {
     cout << "\n学号：" << s.id << "  姓名：" << s.name
          << "  性别：" << s.gender << "\n"
          << "年级：" << s.grade << "  联系电话：" << s.phone << "\n";
+    // 查找key为 s.classId 的班级信息，若找不到就显示原始 classId
     map<string, ClassInfo>::const_iterator c = classes.find(s.classId);
+    // 判断迭代器 c 没有走到容器末尾则表示找到了
     if (c != classes.end())
         cout << "班级：" << c->second.name << "（" << c->first << "）\n";
     else
@@ -355,9 +359,23 @@ static void changePwd(const string& sid) {
     Password p2;
     cin >> p2;
 
-    if (p1.empty())      { cout << "密码不能为空\n"; return; }
-    if (p1.length() < 6) { cout << "密码长度不能少于 6 位\n"; return; }
-    if (!(p1 == p2))     { cout << "两次输入不一致，修改失败\n"; return; }
+    if (p1.empty()) {
+        cout << "密码不能为空\n";
+        logOp(sid, "student", "CHGPWD_FAIL", "新密码为空");
+        return;
+    }
+
+    if (p1.length() < 6) {
+        cout << "密码长度不能少于 6 位\n";
+        logOp(sid, "student", "CHGPWD_FAIL", "密码长度不足");
+        return;
+    }
+
+    if (!(p1 == p2)) {
+        cout << "两次输入不一致，修改失败\n";
+        logOp(sid, "student", "CHGPWD_FAIL", "两次密码不一致");
+        return;
+    }
     if (p1 == oldPwd) {                                   // 比哈希，不碰明文
         cout << "新密码不能与原密码相同，请重新设置\n";
         logOp(sid, "student", "CHGPWD_FAIL", "新密码与原密码相同");
@@ -393,6 +411,8 @@ static void exportReport(const string& sid) {
     ScoreSheet sheet(sid);
 
     cout << "\n导出范围：1.全部科目  2.单科\n请选择：";
+    // readLine()：读取一行输入（读到换行为止）；
+    // trim(...)：去掉这行字符串首尾的空白（空格、制表符等）
     string c = trim(readLine());
 
     int subject = -1;
